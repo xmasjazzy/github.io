@@ -1,50 +1,219 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-  <meta charset="UTF-8" />
-  <title>Bảo Đẹp Trai</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: radial-gradient(circle at top, #ffe082, #ffca28, #ff9800);
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-        sans-serif;
-    }
-
-    .card {
-      background: rgba(255, 255, 255, 0.9);
-      padding: 40px 60px;
-      border-radius: 24px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
-      text-align: center;
-      backdrop-filter: blur(10px);
-    }
-
-    h1 {
-      font-size: 3rem;
-      margin-bottom: 10px;
-    }
-
-    p {
-      font-size: 1.1rem;
-      opacity: 0.7;
-    }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GLSL Shader Viewer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+    </style>
 </head>
 <body>
-  <div class="card">
-    <h1>Bảo Đẹp Trai 😎</h1>
-    <p>Trang web này chỉ có một nhiệm vụ: khẳng định chân lý.</p>
-  </div>
+    <canvas id="canvas"></canvas>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+
+        if (!gl) {
+            alert('WebGL không được hỗ trợ trên trình duyệt này!');
+        }
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            gl.viewport(0, 0, canvas.width, canvas.height);
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        const vertexShaderSource = `
+            attribute vec2 a_position;
+            void main() {
+                gl_Position = vec4(a_position, 0.0, 1.0);
+            }
+        `;
+
+        const fragmentShaderSource = `
+            precision highp float;
+            uniform vec2 iResolution;
+            uniform float iTime;
+
+            float random(float x) {
+                return fract(x * fract(x * 0.73567 + 0.543632) * 0.4267 + 0.9326);
+            }
+            
+            float random_vec2(vec2 x) {
+                return random(x.x + random(x.y) * 100.);
+            }
+            
+            float random_vec3(vec3 x) {
+                return random(x.x + random(x.y + random(x.z) * 100.) * 100.);
+            }
+            
+            float random_vec4(vec4 x) {
+                return random(x.x + random(x.y + random(x.z + random(x.w) * 100.) * 100.) * 100.);
+            }
+            
+            float vorinoise(vec3 p) {
+                float dist = 1000000000.;
+                vec3 f = floor(p);
+                vec3 q = fract(p);
+                for(int x = -1; x <= 1; x++)
+                for(int y = -1; y <= 1; y++)
+                for(int z = -1; z <= 1; z++) {
+                    vec3 o = vec3(float(x), float(y), float(z));
+                    vec3 k = f + o;
+                    vec3 n = vec3(
+                        random_vec4(vec4(k, 0.)),
+                        random_vec4(vec4(k, 1.)),
+                        random_vec4(vec4(k, 2.))
+                    );
+                    float d = length(n + o - q);
+                    if(d < dist) {
+                        dist = d;
+                    }
+                }
+                return dist;
+            }
+            
+            vec4 val(vec3 p, float x, float PI) {
+                vec4 t = vec4(0);
+                vec3 op = p;
+                float ox = x;
+                for(int i = 0; i < 5; i++) {
+                    t += (pow(max(1. - abs(x), 0.), 1.3) / vorinoise(p * 0.6) * 0.1) * vec4(0.2, 0.6, 1.0, 0.) * 0.7;
+                    p *= 1.7;
+                    x *= 1.4;
+                    p.xy *= mat2(cos(iTime * 0.4 + vec4(0, 0.5, -0.5, 0) * PI));
+                }
+                p = op;
+                x = ox;
+                for(int i = 0; i < 2; i++) {
+                    p.xy *= mat2(cos(iTime * 0.7 + vec4(0, 0.5, -0.5, 0) * PI));
+                    t += (pow(max(1. - abs(x), 0.), 1.3) / vorinoise(p * 1.6) * 0.1) * vec4(0.4, 0.8, 1.2, 0.) * 0.4;
+                    p *= 1.7;
+                    x *= 1.4;
+                }
+                return t;
+            }
+            
+            void mainImage(out vec4 c, vec2 p) {
+                float PI = atan(1.) * 4.;
+                vec2 r = iResolution.xy;
+                p = (p + p - r) / sqrt(r.x * r.y) * 1.6;
+                p += p.yx * vec2(-1, 1);
+                float width = 0.6;
+                vec2 p1 = vec2(0);
+                vec2 p2 = vec2(0);
+                if(abs(length(p - 1.) - 1.) < width && (p.x > 1. || p.y > 1.)) {
+                    p1.x = ((atan(p.x - 1., p.y - 1.) + PI / 2. + 2.) / (4. + PI * 3.));
+                    p1.y = (length(p - 1.) - 1.) / width;
+                }
+                if(abs(p.y) <= 1. && abs(p.x) < width) {
+                    p1.x = (p.y + 1.) / (4. + PI * 3.);
+                    p1.y = -p.x / width;
+                }
+                p -= p.x + p.y;
+                if(abs(length(p - 1.) - 1.) < width && (p.x > 1. || p.y > 1.)) {
+                    p2.x = ((atan(p.x - 1., p.y - 1.) + PI / 2. + 2.) / (4. + PI * 3.)) + 0.5;
+                    p2.y = -(length(p - 1.) - 1.) / width;
+                }
+                if(abs(p.y) <= 1. && abs(p.x) < width) {
+                    p2.x = (p.y + 1.) / (4. + PI * 3.) + 0.5;
+                    p2.y = p.x / width;
+                }
+                vec3 h1 = vec3(cos(p1.x * PI * 2. - vec2(0, 0.5) * PI + iTime * 0.3) / PI / 2. * 13.5, p1.y * width) * 7.;
+                vec3 h2 = vec3(cos(p2.x * PI * 2. - vec2(0, 0.5) * PI + iTime * 0.3) / PI / 2. * 13.5, p2.y * width) * 7.;
+                c = vec4(0);
+                if(length(p1) != 0.) {
+                    c += max(val(h1, p1.y, PI), 0.);
+                }
+                if(length(p2) != 0.) {
+                    c += max(val(h2, p2.y, PI), 0.) * pow(1. - c, vec4(3));
+                }
+            }
+
+            void main() {
+                vec4 color;
+                mainImage(color, gl_FragCoord.xy);
+                gl_FragColor = color;
+            }
+        `;
+
+        function createShader(gl, type, source) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                console.error('Shader compilation error:', gl.getShaderInfoLog(shader));
+                gl.deleteShader(shader);
+                return null;
+            }
+            return shader;
+        }
+
+        const vertexShader = createShader(gl, gl.VERTEX_SHADER, vertexShaderSource);
+        const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, fragmentShaderSource);
+
+        const program = gl.createProgram();
+        gl.attachShader(program, vertexShader);
+        gl.attachShader(program, fragmentShader);
+        gl.linkProgram(program);
+
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            console.error('Program linking error:', gl.getProgramInfoLog(program));
+        }
+
+        const positionBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+        const positions = new Float32Array([
+            -1, -1,
+             1, -1,
+            -1,  1,
+             1,  1,
+        ]);
+        gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+
+        const positionLocation = gl.getAttribLocation(program, 'a_position');
+        const iResolutionLocation = gl.getUniformLocation(program, 'iResolution');
+        const iTimeLocation = gl.getUniformLocation(program, 'iTime');
+
+        function render(time) {
+            time *= 0.001;
+
+            gl.useProgram(program);
+            
+            gl.enableVertexAttribArray(positionLocation);
+            gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+            gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
+
+            gl.uniform2f(iResolutionLocation, canvas.width, canvas.height);
+            gl.uniform1f(iTimeLocation, time);
+
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+            requestAnimationFrame(render);
+        }
+
+        requestAnimationFrame(render);
+    </script>
 </body>
 </html>
